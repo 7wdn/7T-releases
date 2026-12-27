@@ -115,7 +115,7 @@ jobs:
     uses: ./.github/workflows/build-platform.yml
     secrets: inherit
     with:
-      os: macos-15
+      os: macos-latest
       platform: mac
       arch: arm64
       artifact: build-mac-arm64
