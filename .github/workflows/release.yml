@@ -1,9 +1,8 @@
 name: Release
 run-name: Release ${{ github.event.client_payload.version || github.event.inputs.version }}
 
-# Builds the private 7wdn/7T source on all three desktop platforms after
-# injecting the private assets from 7wdn/7T-assets, then publishes the archives
-# and SHA256SUMS to a GitHub Release in this repository.
+# Builds the private 7wdn/7T source on all three desktop platforms, then
+# publishes the archives and SHA256SUMS to a GitHub Release in this repository.
 
 on:
   repository_dispatch:

@@ -34,23 +34,6 @@ jobs:
           token: ${{ secrets.REPO_TOKEN }}
           ref: ${{ inputs.ref }}
 
-      - name: Checkout private assets
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
-        with:
-          repository: 7wdn/7T-assets
-          token: ${{ secrets.REPO_TOKEN }}
-          path: private-assets
-
-      - name: Inject private assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p assets
-          cp -R private-assets/patch assets/patch
-          cp -R private-assets/certificate assets/certificate
-          cp -R private-assets/keys assets/keys
-          rm -rf private-assets
-
       - name: Setup Go
         uses: actions/setup-go@v6
         with:
