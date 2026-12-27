@@ -1,0 +1,142 @@
+name: Build Platform
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      platform:
+        required: true
+        type: string
+      arch:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout 7T source
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: 7wdn/7T-Go
+          ref: ${{ inputs.ref }}
+
+      - name: Checkout private assets
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: 7wdn/7T-assets
+          token: ${{ secrets.ASSETS_REPO_TOKEN }}
+          path: private-assets
+
+      - name: Inject private assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp -R private-assets/patch assets/patch
+          cp -R private-assets/certificate assets/certificate
+          cp -R private-assets/keys assets/keys
+          rm -rf private-assets
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Run tests
+        shell: bash
+        run: go test -tags secrets ./...
+
+      - name: Build and package (Windows)
+        if: inputs.platform == 'win'
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          go run ./scripts/buildwin -version "$VERSION" -o build/7t.exe
+          cp build/7t.exe "dist/7t-${VERSION}-win-x64.exe"
+          powershell -NoProfile -Command "Compress-Archive -Path 'build/7t.exe' -DestinationPath ('dist/7t-' + '${VERSION}' + '-win-x64.zip') -Force"
+
+      - name: Build and package (Linux)
+        if: inputs.platform == 'linux'
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/stage
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags secrets \
+            -ldflags "-s -w -buildid= -X seven.tools/internal/appinfo.Version=${VERSION}" \
+            -o dist/stage/7t ./cmd/7t
+          tar -czf "dist/7t-${VERSION}-linux-x64.tar.gz" -C dist/stage 7t
+          rm -rf dist/stage
+
+      - name: Build and package (macOS)
+        if: inputs.platform == 'mac'
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          go build -trimpath -tags secrets \
+            -ldflags "-s -w -buildid= -X seven.tools/internal/appinfo.Version=${VERSION}" \
+            -o dist/7t ./cmd/7t
+          APP="dist/7T.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          mv dist/7t "$APP/Contents/MacOS/7t"
+          mkdir -p icon.iconset
+          for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x" "128 icon_128x128" "256 icon_128x128@2x" "256 icon_256x256" "512 icon_256x256@2x" "512 icon_512x512" "1024 icon_512x512@2x"; do
+            set -- $spec
+            sips -z "$1" "$1" assets/logo.png --out "icon.iconset/$2.png" >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$APP/Contents/Resources/icon.icns"
+          rm -rf icon.iconset
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>7-Tool</string>
+            <key>CFBundleDisplayName</key><string>7-Tool</string>
+            <key>CFBundleIdentifier</key><string>xyz.ytxy.7-tool</string>
+            <key>CFBundleExecutable</key><string>7t</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            x86_64) ARCH="x64" ;;
+            arm64) ARCH="arm64" ;;
+          esac
+          ditto -c -k --keepParent "$APP" "dist/7t-${VERSION}-mac-${ARCH}.zip"
+          rm -rf "$APP"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist/*
+          if-no-files-found: error

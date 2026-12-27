@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Issues in the source repository
+    url: https://github.com/7wdn/7T-Go/issues
+    about: Please report bugs and feature requests on 7wdn/7T-Go.

@@ -1,0 +1,142 @@
+name: Release
+run-name: Release ${{ github.event.client_payload.version || github.event.inputs.version }}
+
+# Builds 7wdn/7T-Go on all three desktop platforms after injecting the private
+# assets from 7wdn/7T-assets, then publishes the archives and SHA256SUMS to a
+# GitHub Release in this repository.
+
+on:
+  repository_dispatch:
+    types: [release]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref of 7wdn/7T-Go to build (tag or branch)'
+        required: true
+        type: string
+        default: main
+      version:
+        description: 'Version to release (must match the official version gate, e.g. 3.6.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark the release as a pre-release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  params:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.params.outputs.ref }}
+      version: ${{ steps.params.outputs.version }}
+      prerelease: ${{ steps.params.outputs.prerelease }}
+    steps:
+      - name: Read parameters
+        id: params
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            echo "ref=${{ github.event.client_payload.ref }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ github.event.client_payload.version }}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${{ github.event.client_payload.prerelease || 'false' }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.event.inputs.ref }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${{ github.event.inputs.prerelease || 'false' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-windows:
+    needs: params
+    uses: ./.github/workflows/build-platform.yml
+    secrets: inherit
+    with:
+      os: windows-latest
+      platform: win
+      arch: x64
+      artifact: build-win-x64
+      ref: ${{ needs.params.outputs.ref }}
+      version: ${{ needs.params.outputs.version }}
+
+  build-linux:
+    needs: params
+    uses: ./.github/workflows/build-platform.yml
+    secrets: inherit
+    with:
+      os: ubuntu-22.04
+      platform: linux
+      arch: x64
+      artifact: build-linux-x64
+      ref: ${{ needs.params.outputs.ref }}
+      version: ${{ needs.params.outputs.version }}
+
+  build-mac:
+    needs: params
+    uses: ./.github/workflows/build-platform.yml
+    secrets: inherit
+    with:
+      os: macos-latest
+      platform: mac
+      arch: mac
+      artifact: build-mac
+      ref: ${{ needs.params.outputs.ref }}
+      version: ${{ needs.params.outputs.version }}
+
+  publish:
+    needs: [params, build-windows, build-linux, build-mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout source for commit info
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: 7wdn/7T-Go
+          ref: ${{ needs.params.outputs.ref }}
+
+      - name: Download artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: artifacts
+
+      - name: Collect release files and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find artifacts -maxdepth 2 -type f -exec cp {} dist/ \;
+          if [ -z "$(ls -A dist)" ]; then
+            echo "::error::no release artifacts were downloaded"
+            exit 1
+          fi
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -la dist
+
+      - name: Create or update GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.params.outputs.version }}
+          REF: ${{ needs.params.outputs.ref }}
+          PRERELEASE: ${{ needs.params.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          SHA=$(git rev-parse --short HEAD)
+          NOTES="7T ${VERSION}, built from 7wdn/7T-Go@${REF} (${SHA})."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            args=(release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "7T v${VERSION}" --notes "$NOTES")
+            if [ "$PRERELEASE" = "true" ]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
+          fi
