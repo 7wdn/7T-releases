@@ -1,8 +1,8 @@
 name: Release
 run-name: Release ${{ github.event.client_payload.version || github.event.inputs.version }}
 
-# Builds the private 7wdn/7T source on all three desktop platforms, then
-# publishes the archives and SHA256SUMS to a GitHub Release in this repository.
+# Builds the private 7wdn/7T source on all platforms and architectures, then
+# publishes the installers and SHA256SUMS to a GitHub Release in this repository.
 
 on:
   repository_dispatch:
@@ -50,7 +50,7 @@ jobs:
             echo "prerelease=${{ github.event.inputs.prerelease || 'false' }}" >> "$GITHUB_OUTPUT"
           fi
 
-  build-windows:
+  build-win-x64:
     needs: params
     uses: ./.github/workflows/build-platform.yml
     secrets: inherit
@@ -62,7 +62,19 @@ jobs:
       ref: ${{ needs.params.outputs.ref }}
       version: ${{ needs.params.outputs.version }}
 
-  build-linux:
+  build-win-arm64:
+    needs: params
+    uses: ./.github/workflows/build-platform.yml
+    secrets: inherit
+    with:
+      os: windows-latest
+      platform: win
+      arch: arm64
+      artifact: build-win-arm64
+      ref: ${{ needs.params.outputs.ref }}
+      version: ${{ needs.params.outputs.version }}
+
+  build-linux-x64:
     needs: params
     uses: ./.github/workflows/build-platform.yml
     secrets: inherit
@@ -74,20 +86,51 @@ jobs:
       ref: ${{ needs.params.outputs.ref }}
       version: ${{ needs.params.outputs.version }}
 
-  build-mac:
+  build-linux-arm64:
     needs: params
     uses: ./.github/workflows/build-platform.yml
     secrets: inherit
     with:
-      os: macos-latest
+      os: ubuntu-22.04-arm
+      platform: linux
+      arch: arm64
+      artifact: build-linux-arm64
+      ref: ${{ needs.params.outputs.ref }}
+      version: ${{ needs.params.outputs.version }}
+
+  build-mac-x64:
+    needs: params
+    uses: ./.github/workflows/build-platform.yml
+    secrets: inherit
+    with:
+      os: macos-15-intel
       platform: mac
-      arch: mac
-      artifact: build-mac
+      arch: x64
+      artifact: build-mac-x64
+      ref: ${{ needs.params.outputs.ref }}
+      version: ${{ needs.params.outputs.version }}
+
+  build-mac-arm64:
+    needs: params
+    uses: ./.github/workflows/build-platform.yml
+    secrets: inherit
+    with:
+      os: macos-15
+      platform: mac
+      arch: arm64
+      artifact: build-mac-arm64
       ref: ${{ needs.params.outputs.ref }}
       version: ${{ needs.params.outputs.version }}
 
   publish:
-    needs: [params, build-windows, build-linux, build-mac]
+    needs:
+      - params
+      - build-win-x64
+      - build-win-arm64
+      - build-linux-x64
+      - build-linux-arm64
+      - build-mac-x64
+      - build-mac-arm64
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

@@ -7,11 +7,12 @@ are published here.
 
 ## Releases
 
-Download the latest builds from the [Releases](../../releases) page:
+Download the latest installers from the [Releases](../../releases) page:
 
-- Windows x64: `7t-<version>-win-x64.zip` (also the standalone `7t.exe`)
-- Linux x64: `7t-<version>-linux-x64.tar.gz`
-- macOS: `7t-<version>-mac-<arch>.zip` (contains `7T.app`, ad-hoc signed)
+- Windows NSIS: `7-Tool_<version>_x64-setup.exe`, `7-Tool_<version>_arm64-setup.exe`
+- Linux: `7-Tool_<version>_amd64.deb`, `7-Tool_<version>_arm64.deb`,
+  `7-Tool-<version>-1.x86_64.rpm`, `7-Tool-<version>-1.aarch64.rpm`
+- macOS: `7-Tool_<version>_x64.dmg`, `7-Tool_<version>_aarch64.dmg` and `.app.zip`
 
 Every release also carries `SHA256SUMS`.
 

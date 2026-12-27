@@ -25,7 +25,7 @@ on:
 jobs:
   build:
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout 7T source
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
@@ -44,79 +44,76 @@ jobs:
         shell: bash
         run: go test -tags secrets ./...
 
+      - name: Ensure NSIS (Windows)
+        if: inputs.platform == 'win'
+        shell: pwsh
+        run: |
+          $candidates = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")
+          if ($candidates | Where-Object { Test-Path $_ }) { exit 0 }
+          if (Get-Command makensis -ErrorAction SilentlyContinue) { exit 0 }
+          choco install nsis -y --no-progress
+
       - name: Build and package (Windows)
         if: inputs.platform == 'win'
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+          ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          go run ./scripts/buildwin -version "$VERSION" -o build/7t.exe
-          cp build/7t.exe "dist/7t-${VERSION}-win-x64.exe"
-          powershell -NoProfile -Command "Compress-Archive -Path 'build/7t.exe' -DestinationPath ('dist/7t-' + '${VERSION}' + '-win-x64.zip') -Force"
+          mkdir -p build dist
+          GOARCH="$ARCH"
+          [ "$GOARCH" = "x64" ] && GOARCH="amd64"
+          go run ./scripts/buildwin -version "$VERSION" -arch "$GOARCH" -o "build/7-tool-${ARCH}.exe"
+          MAKENSIS="/c/Program Files (x86)/NSIS/makensis.exe"
+          [ -f "$MAKENSIS" ] || MAKENSIS="/c/Program Files/NSIS/makensis.exe"
+          [ -f "$MAKENSIS" ] || MAKENSIS="$(command -v makensis)"
+          ROOT="$(pwd -W)"
+          MSYS_NO_PATHCONV=1 "$MAKENSIS" -INPUTCHARSET UTF8 -NOCD -V2 \
+            "/DVERSION=${VERSION}" \
+            "/DARCH=${ARCH}" \
+            "/DSOURCE_EXE=${ROOT}/build/7-tool-${ARCH}.exe" \
+            "/DICONFILE=${ROOT}/packaging/icons/7-tool.ico" \
+            "/DOUTFILE=${ROOT}/dist/7-Tool_${VERSION}_${ARCH}-setup.exe" \
+            packaging/windows/installer.nsi
+          ls -l dist
+
+      - name: Install rpm (Linux)
+        if: inputs.platform == 'linux'
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y rpm
 
       - name: Build and package (Linux)
         if: inputs.platform == 'linux'
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+          ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
-          mkdir -p dist/stage
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags secrets \
+          mkdir -p build dist
+          LARCH="amd64"
+          [ "$ARCH" = "arm64" ] && LARCH="arm64"
+          CGO_ENABLED=0 GOOS=linux GOARCH="$LARCH" go build -trimpath -tags secrets \
             -ldflags "-s -w -buildid= -X seven.tools/internal/appinfo.Version=${VERSION}" \
-            -o dist/stage/7t ./cmd/7t
-          tar -czf "dist/7t-${VERSION}-linux-x64.tar.gz" -C dist/stage 7t
-          rm -rf dist/stage
+            -o build/7-tool ./cmd/7t
+          bash packaging/linux/package.sh "$VERSION" "$LARCH" build/7-tool dist
 
       - name: Build and package (macOS)
         if: inputs.platform == 'mac'
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+          ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
-          mkdir -p dist
+          mkdir -p build dist
+          MARCH="x64"
+          [ "$ARCH" = "arm64" ] && MARCH="aarch64"
           go build -trimpath -tags secrets \
             -ldflags "-s -w -buildid= -X seven.tools/internal/appinfo.Version=${VERSION}" \
-            -o dist/7t ./cmd/7t
-          APP="dist/7T.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          mv dist/7t "$APP/Contents/MacOS/7t"
-          mkdir -p icon.iconset
-          for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x" "128 icon_128x128" "256 icon_128x128@2x" "256 icon_256x256" "512 icon_256x256@2x" "512 icon_512x512" "1024 icon_512x512@2x"; do
-            set -- $spec
-            sips -z "$1" "$1" assets/logo.png --out "icon.iconset/$2.png" >/dev/null
-          done
-          iconutil -c icns icon.iconset -o "$APP/Contents/Resources/icon.icns"
-          rm -rf icon.iconset
-          cat > "$APP/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>7-Tool</string>
-            <key>CFBundleDisplayName</key><string>7-Tool</string>
-            <key>CFBundleIdentifier</key><string>xyz.ytxy.7-tool</string>
-            <key>CFBundleExecutable</key><string>7t</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-            <key>CFBundleVersion</key><string>${VERSION}</string>
-            <key>CFBundleIconFile</key><string>icon.icns</string>
-            <key>LSMinimumSystemVersion</key><string>11.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          codesign --force --deep --sign - "$APP"
-          ARCH="$(uname -m)"
-          case "$ARCH" in
-            x86_64) ARCH="x64" ;;
-            arm64) ARCH="arm64" ;;
-          esac
-          ditto -c -k --keepParent "$APP" "dist/7t-${VERSION}-mac-${ARCH}.zip"
-          rm -rf "$APP"
+            -o build/7-tool ./cmd/7t
+          bash packaging/macos/package.sh "$VERSION" "$MARCH" build/7-tool assets/logo.png dist
 
       - name: Upload artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
