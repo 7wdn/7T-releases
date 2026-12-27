@@ -1,6 +1,30 @@
 name: Build Platform
 
 on:
+  workflow_dispatch:
+    inputs:
+      os:
+        required: true
+        type: string
+      platform:
+        required: true
+        type: string
+      arch:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      linux_target:
+        required: false
+        type: string
+        default: all
   workflow_call:
     inputs:
       os:
@@ -21,6 +45,10 @@ on:
       version:
         required: true
         type: string
+      linux_target:
+        required: false
+        type: string
+        default: all
 
 jobs:
   build:
@@ -89,6 +117,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           ARCH: ${{ inputs.arch }}
+          LINUX_TARGET: ${{ inputs.linux_target || 'all' }}
         run: |
           set -euo pipefail
           mkdir -p build dist
@@ -97,7 +126,7 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH="$LARCH" go build -trimpath -tags secrets \
             -ldflags "-s -w -buildid= -X seven.tools/internal/appinfo.Version=${VERSION}" \
             -o build/7-tool ./cmd/7t
-          bash packaging/linux/package.sh "$VERSION" "$LARCH" build/7-tool dist
+          bash packaging/linux/package.sh "$VERSION" "$LARCH" build/7-tool dist "$LINUX_TARGET"
 
       - name: Build and package (macOS)
         if: inputs.platform == 'mac'
