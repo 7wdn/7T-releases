@@ -68,13 +68,13 @@ jobs:
           MAKENSIS="/c/Program Files (x86)/NSIS/makensis.exe"
           [ -f "$MAKENSIS" ] || MAKENSIS="/c/Program Files/NSIS/makensis.exe"
           [ -f "$MAKENSIS" ] || MAKENSIS="$(command -v makensis)"
-          ROOT="$(pwd -W)"
+          ROOT="$(cygpath -w "$PWD")"
           MSYS_NO_PATHCONV=1 "$MAKENSIS" -INPUTCHARSET UTF8 -NOCD -V2 \
             "/DVERSION=${VERSION}" \
             "/DARCH=${ARCH}" \
-            "/DSOURCE_EXE=${ROOT}/build/7-tool-${ARCH}.exe" \
-            "/DICONFILE=${ROOT}/packaging/icons/7-tool.ico" \
-            "/DOUTFILE=${ROOT}/dist/7-Tool_${VERSION}_${ARCH}-setup.exe" \
+            "/DSOURCE_EXE=${ROOT}\build\7-tool-${ARCH}.exe" \
+            "/DICONFILE=${ROOT}\packaging\icons\7-tool.ico" \
+            "/DOUTFILE=${ROOT}\dist\7-Tool_${VERSION}_${ARCH}-setup.exe" \
             packaging/windows/installer.nsi
           ls -l dist
 
